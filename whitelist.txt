@@ -31,7 +31,6 @@ C:\Program Files (x86)\Windows Photo Viewer\ImagingEngine.dll
 C:\Program Files (x86)\Windows Photo Viewer\PhotoAcq.dll
 C:\Program Files (x86)\Windows Photo Viewer\PhotoBase.dll
 C:\Program Files (x86)\Windows Photo Viewer\PhotoViewer.dll
-C:\Riot Games\Riot Client\RiotClientCrashHandler.exe
 C:\Windows\IME\SPTIP.DLL
 C:\Windows\ImmersiveControlPanel\SettingsContent.dll
 C:\Windows\ImmersiveControlPanel\SettingsCoreUi.dll
@@ -5436,8 +5435,6 @@ C:\Program Files\WindowsApps\MicrosoftWindows.CrossDevice_0.26082.74.0_x64__cw5n
 C:\Program Files\WindowsApps\MicrosoftWindows.CrossDevice_0.26082.74.0_x64__cw5n1h2txyewy\SharedUtilities.Stub.BackgroundTasks.dll
 C:\Program Files (x86)\Common Files\System\wab32.dll
 C:\Program Files (x86)\Common Files\System\wab32res.dll
-C:\Program Files (x86)\Steam\bin\mss32.dll
-C:\Program Files (x86)\Steam\bin\mss64.dll
 C:\Program Files (x86)\Windows NT\TableTextService\TableTextService.dll
 C:\Windows\Branding\shellbrd\shellbrd.dll
 C:\Windows\Speech\Common\sapisvr.exe
@@ -6267,7 +6264,6 @@ C:\Windows\SysWOW64\wbem\xml\wmi2xml.dll
 C:\Windows\SysWOW64\WindowsPowerShell\v1.0\powershell.exe
 C:\Windows\SysWOW64\WindowsPowerShell\v1.0\PSEvents.dll
 C:\Windows\SysWOW64\WindowsPowerShell\v1.0\pwrshmsg.dll
-C:\Program Files\dotnet\sdk\10.0.402\AppHostTemplate\apphost.exe
 C:\Program Files\WindowsApps\Microsoft.PowerAutomateDesktop_1.0.2046.0_x64__8wekyb3d8bbwe\dotnet\bg-BG\PAD.Console.Host.resources.dll
 C:\Program Files\WindowsApps\Microsoft.PowerAutomateDesktop_1.0.2046.0_x64__8wekyb3d8bbwe\dotnet\ca-ES\PAD.Console.Host.resources.dll
 C:\Program Files\WindowsApps\Microsoft.PowerAutomateDesktop_1.0.2046.0_x64__8wekyb3d8bbwe\dotnet\cs-CZ\PAD.Console.Host.resources.dll
@@ -6423,7 +6419,6 @@ C:\Program Files\WindowsPowerShell\Modules\PackageManagement\1.0.0.1\en\Microsof
 C:\Program Files\WindowsPowerShell\Modules\PackageManagement\1.0.0.1\en\Microsoft.PackageManagement.resources.dll
 C:\Program Files\WindowsPowerShell\Modules\PackageManagement\1.0.0.1\en\Microsoft.PowerShell.PackageManagement.resources.dll
 C:\Program Files\WindowsPowerShell\Modules\PSReadLine\2.0.0\en\Microsoft.PowerShell.PSReadLine.Resources.dll
-C:\Program Files (x86)\Microsoft Visual Studio\Shared\Common\VSPerfCollectionTools\vs18\VsWebSite.Interop.dll
 C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.2\System.EnterpriseServices.Wrapper.dll
 C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8\System.EnterpriseServices.Wrapper.dll
 C:\Program Files (x86)\WindowsPowerShell\Modules\PackageManagement\1.0.0.1\en\Microsoft.PackageManagement.ArchiverProviders.resources.dll
@@ -6516,8 +6511,6 @@ C:\Windows\SysWOW64\WindowsPowerShell\v1.0\Modules\Provisioning\provcmdlets.dll
 C:\Windows\SysWOW64\WindowsPowerShell\v1.0\Modules\Provisioning\provcommon.dll
 C:\Windows\SysWOW64\WindowsPowerShell\v1.0\Modules\Provisioning\wiminterop.dll
 C:\Windows\SysWOW64\WindowsPowerShell\v1.0\Modules\WindowsErrorReporting\Microsoft.WindowsErrorReporting.PowerShell.dll
-C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\PrivateAssemblies\CommandLine.dll
-C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\PrivateAssemblies\System.Data.SQLite.dll
 C:\ProgramData\Microsoft\Windows\AppRepository\Packages\MicrosoftWindows.Client.CBS_1000.26100.334.0_x64__cw5n1h2txyewy\PackagedCom\ActionFXProxyStubs.dll
 C:\ProgramData\Microsoft\Windows\AppRepository\Packages\MicrosoftWindows.Client.CBS_1000.26100.360.0_x64__cw5n1h2txyewy\PackagedCom\ActionFXProxyStubs.dll
 C:\ProgramData\Microsoft\Windows\AppRepository\Packages\MicrosoftWindows.Client.CBS_1000.26100.372.0_x64__cw5n1h2txyewy\PackagedCom\ActionFXProxyStubs.dll
@@ -6539,20 +6532,6 @@ C:\Windows\SysWOW64\WindowsPowerShell\v1.0\Modules\Appx\tr\Microsoft.Windows.App
 C:\Windows\SysWOW64\WindowsPowerShell\v1.0\Modules\Dism\en\Microsoft.Dism.Powershell.Resources.dll
 C:\Windows\SysWOW64\WindowsPowerShell\v1.0\Modules\MsDtc\tr\Microsoft.Dtc.PowerShell.Resources.dll
 C:\Windows\SysWOW64\WindowsPowerShell\v1.0\Modules\NetSecurity\en\Microsoft.Windows.Firewall.Commands.Resources.dll
-C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Host.win-arm64\10.0.13\runtimes\win-arm64\native\apphost.exe
-C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Host.win-arm64\10.0.13\runtimes\win-arm64\native\singlefilehost.exe
-C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Host.win-arm64\10.0.13\runtimes\win-arm64\native\comhost.dll
-C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Host.win-x64\10.0.13\runtimes\win-x64\native\apphost.exe
-C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Host.win-x64\10.0.13\runtimes\win-x64\native\singlefilehost.exe
-C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Host.win-x64\10.0.13\runtimes\win-x64\native\comhost.dll
-C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Host.win-x86\10.0.13\runtimes\win-x86\native\apphost.exe
-C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Host.win-x86\10.0.13\runtimes\win-x86\native\singlefilehost.exe
-C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Host.win-x86\10.0.13\runtimes\win-x86\native\comhost.dll
-C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\PrivateAssemblies\x64\SQLite.Interop.dll
-C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\PrivateAssemblies\x86\SQLite.Interop.dll
-C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\PublicAssemblies\ExtensibilityFinalizer\CommandLine.dll
-C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\Remote Debugger\x64\Microsoft.VisualStudio.Interop.dll
-C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\Remote Debugger\x86\Microsoft.VisualStudio.Interop.dll
 C:\Users\All Users\Microsoft\Windows\AppRepository\Packages\MicrosoftWindows.Client.CBS_1000.26100.334.0_x64__cw5n1h2txyewy\PackagedCom\ActionFXProxyStubs.dll
 C:\Users\All Users\Microsoft\Windows\AppRepository\Packages\MicrosoftWindows.Client.CBS_1000.26100.360.0_x64__cw5n1h2txyewy\PackagedCom\ActionFXProxyStubs.dll
 C:\Users\All Users\Microsoft\Windows\AppRepository\Packages\MicrosoftWindows.Client.CBS_1000.26100.372.0_x64__cw5n1h2txyewy\PackagedCom\ActionFXProxyStubs.dll
@@ -6564,14 +6543,6 @@ C:\Windows\System32\config\systemprofile\AppData\Local\Microsoft\WindowsApps\Mic
 C:\Windows\System32\config\systemprofile\AppData\Local\Microsoft\WindowsApps\ShellMcpServers.Packaging.exe
 C:\Windows\System32\WindowsPowerShell\v1.0\Modules\Microsoft.PowerShell.LocalAccounts\1.0.0.0\en\Microsoft.PowerShell.LocalAccounts.Resources.dll
 C:\Windows\System32\WindowsPowerShell\v1.0\Modules\PSDesiredStateConfiguration\DownloadManager\DSCFileDownloadManager\Microsoft.PowerShell.DSC.FileDownloadManager.dll
-C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\VSExtensions\Microsoft\CopilotLogViewer\Microsoft.VisualStudio.Copilot.LogViewerExtension.dll
-C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\VSExtensions\Microsoft\CopilotLogViewer\Microsoft.VisualStudio.ImageCatalog.dll
-C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\VSExtensions\Microsoft\CopilotLogViewer\Nerdbank.MessagePack.dll
-C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\VSExtensions\Microsoft\CopilotLogViewer\PolyType.dll
-C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\VSExtensions\Microsoft\CopilotLogViewer\YamlDotNet.dll
-C:\Program Files (x86)\Microsoft Visual Studio\Installer\resources\app\ServiceHub\Services\Microsoft.VisualStudio.Setup.Service\VsixInstaller\Octokit.dll
-C:\Program Files (x86)\Microsoft Visual Studio\Installer\resources\app\ServiceHub\Services\Microsoft.VisualStudio.Setup.Service\VsixInstaller\Octokit.GraphQL.Core.dll
-C:\Program Files (x86)\Microsoft Visual Studio\Installer\resources\app\ServiceHub\Services\Microsoft.VisualStudio.Setup.Service\VsixInstaller\Octokit.GraphQL.dll
 C:\Windows\System32\config\systemprofile\AppData\Local\Microsoft\WindowsApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\ActionsMcpHost.exe
 C:\Windows\System32\config\systemprofile\AppData\Local\Microsoft\WindowsApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\MicrosoftWindows.DesktopStickerEditorCentennial.exe
 C:\Windows\System32\config\systemprofile\AppData\Local\Microsoft\WindowsApps\MicrosoftWindows.Client.Core_cw5n1h2txyewy\ShellMcpServers.Packaging.exe
