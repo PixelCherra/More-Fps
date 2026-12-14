@@ -1,10 +1,7 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
-using System.IO;
-using System.Reflection;
 using System.Windows.Forms;
 
 namespace More_Fps
@@ -14,57 +11,57 @@ namespace More_Fps
         private readonly Form ownerForm;
         private readonly Random rng = new Random();
 
-        // Sprite sheet: 3 satır x 8 sütun
-        private const int SheetRows = 3;
-        private const int SheetCols = 8;
-        private const int RenderSize = 150;
-
-        private Bitmap[] walkFramesRight;
-        private Bitmap[] walkFramesLeft;
-        private Bitmap[] surpriseFrames; // 3. satır 1-2. kare
-        private Bitmap[] sleepFrames;    // 3. satır 3-4. kare
-        private Bitmap[] smileFrames;    // 3. satır 5-6. kare
-
-        // Zamanlayıcılar
         private System.Windows.Forms.Timer moveTimer;
         private System.Windows.Forms.Timer animTimer;
         private System.Windows.Forms.Timer bubbleTimer;
 
-        // Hareket ve durum bayrakları
-        private int targetX;
-        private int targetY;
-        private bool hasTarget = false;
-        private bool facingLeft = false;
-        private int idlePauseTicks = 0;
+        private Bitmap[] walkFramesRight;
+        private Bitmap[] walkFramesLeft;
+        private Bitmap[] surpriseFrames;
+        private Bitmap[] sleepFrames;
+        private Bitmap[] smileFrames;
 
-        private bool isDragging = false;
-        private Point dragStartMouse;
-        private Point dragStartForm;
-        private Point lastMousePos;
-        private DateTime lastMouseTime = DateTime.UtcNow;
-        private double dragVelocityScore = 0;
-        private bool didDragMove = false;
-
-        // Özel animasyon durumları
-        private bool isSurprised = false;
+        private int walkFrameIndex = 0;
         private int surpriseFrameIndex = 0;
         private int surpriseCompletedCycles = 0;
-        private const int MaxSurpriseCycles = 2; // Üst üste toplamda maksimum 2 kez oynar
+        private const int MaxSurpriseCycles = 2;
+        private int subFrameIndex = 0;
+        private int animTickCounter = 0;
 
+        private bool facingLeft = false;
+        private bool hasTarget = false;
+        private int targetX = 0;
+        private int targetY = 0;
+        private float exactX = 0f;
+        private float exactY = 0f;
+
+        // Yalnızca yürüme için 1.2x hız
+        private const float WalkSpeed = 2.4f;
+
+        private int idlePauseTicks = 25;
+        private int idleExpressionCooldown = 15;
+        private int smileTicksRemaining = 24;
+
+        private bool isSurprised = false;
         private bool isSleeping = false;
-        private DateTime lastActiveTime = DateTime.UtcNow;
-        private const double SleepAfterSeconds = 60.0; // Kendi kendine yürürken ~1 dk sonra uyuma
-
+        private bool isDragging = false;
         private bool isDizzy = false;
         private int dizzyTicksRemaining = 0;
         private float starAngle = 0f;
+        private int currentWobbleX = 0;
 
-        private int smileTicksRemaining = 0;
-        private int animTickCounter = 0;
-        private int walkFrameIndex = 0;
-        private int subFrameIndex = 0;
+        private Point dragStartCursor;
+        private Point dragStartForm;
+        private Point lastMousePos;
+        private DateTime lastMouseTime;
+        private double lastMoveVecX = 0;
+        private double lastMoveVecY = 0;
+        private float dragShakeEnergy = 0f;
 
-        // Konuşma balonu
+        // 30 saniye etkileşim olmazsa uyur
+        private DateTime lastInteractionTime = DateTime.UtcNow;
+        private const double SleepAfterSeconds = 30.0;
+
         private SpeakBubbleForm speechBubble;
         private ContextMenuStrip mascotMenu;
         private ToolStripMenuItem itemTalk;
@@ -73,6 +70,827 @@ namespace More_Fps
         private ToolStripMenuItem itemReturnHome;
         private ToolStripMenuItem itemClose;
 
+        private const int FrameDrawSize = 96;
+        private const int SidePadding = 12;
+        private const int TopEffectSpace = 28;
+
+        // Karakterin sprite karesi içindeki gerçek piksel merkezi ve kafa üst noktası
+        private float visualCenterOffsetX = FrameDrawSize / 2f;
+        private int visualTopOffsetY = 4;
+
+        public MascotForm() : this(null)
+        {
+        }
+
+        public MascotForm(Form owner)
+        {
+            ownerForm = owner;
+
+            AutoScaleMode = AutoScaleMode.None;
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            TopMost = true;
+            StartPosition = FormStartPosition.Manual;
+            ClientSize = new Size(FrameDrawSize + (SidePadding * 2), FrameDrawSize + TopEffectSpace);
+            BackColor = Color.Magenta;
+            TransparencyKey = Color.Magenta;
+            DoubleBuffered = true;
+            Cursor = Cursors.Hand;
+
+            LoadSpriteFrames();
+            PlaceInitialPosition();
+            BuildContextMenu();
+            InitTimers();
+
+            MouseDown += MascotForm_MouseDown;
+            MouseMove += MascotForm_MouseMove;
+            MouseUp += MascotForm_MouseUp;
+            MouseClick += MascotForm_MouseClick;
+            DoubleClick += MascotForm_DoubleClick;
+        }
+
+        protected override bool ShowWithoutActivation => true;
+
+        private void PlaceInitialPosition()
+        {
+            Rectangle workArea = Screen.FromControl(this).WorkingArea;
+            int startX = workArea.Right - Width - 32;
+            int startY = workArea.Bottom - Height;
+            exactX = startX;
+            exactY = startY;
+            Location = new Point(startX, startY);
+        }
+
+        private void LoadSpriteFrames()
+        {
+            Bitmap sheet = Properties.Resources.anime;
+            if (sheet == null)
+                return;
+
+            const int cols = 8;
+            const int rows = 3;
+            int cellW = sheet.Width / cols;
+            int cellH = sheet.Height / rows;
+
+            // 1. ve 2. satır (16 kare): Sağa yürüme + sola aynalanmış yürüme
+            walkFramesRight = new Bitmap[16];
+            walkFramesLeft = new Bitmap[16];
+
+            int idx = 0;
+            for (int r = 0; r < 2; r++)
+            {
+                for (int c = 0; c < cols; c++)
+                {
+                    Bitmap frame = ExtractCell(sheet, c * cellW, r * cellH, cellW, cellH);
+                    walkFramesRight[idx] = frame;
+
+                    Bitmap flipped = (Bitmap)frame.Clone();
+                    flipped.RotateFlip(RotateFlipType.RotateNoneFlipX);
+                    walkFramesLeft[idx] = flipped;
+                    idx++;
+                }
+            }
+
+            // 3. satır: Şaşırma (1-2), Uyuma (3-4), Gülümseme (5-6)
+            surpriseFrames = new Bitmap[]
+            {
+                ExtractCell(sheet, 0 * cellW, 2 * cellH, cellW, cellH),
+                ExtractCell(sheet, 1 * cellW, 2 * cellH, cellW, cellH)
+            };
+
+            sleepFrames = new Bitmap[]
+            {
+                ExtractCell(sheet, 2 * cellW, 2 * cellH, cellW, cellH),
+                ExtractCell(sheet, 3 * cellW, 2 * cellH, cellW, cellH)
+            };
+
+            smileFrames = new Bitmap[]
+            {
+                ExtractCell(sheet, 4 * cellW, 2 * cellH, cellW, cellH),
+                ExtractCell(sheet, 5 * cellW, 2 * cellH, cellW, cellH)
+            };
+
+            DetectCharacterVisualBounds(walkFramesRight[0]);
+        }
+
+        private void DetectCharacterVisualBounds(Bitmap referenceFrame)
+        {
+            if (referenceFrame == null)
+                return;
+
+            int minX = referenceFrame.Width;
+            int maxX = 0;
+            int minY = referenceFrame.Height;
+            bool found = false;
+
+            for (int y = 0; y < referenceFrame.Height; y++)
+            {
+                for (int x = 0; x < referenceFrame.Width; x++)
+                {
+                    if (referenceFrame.GetPixel(x, y).A > 25)
+                    {
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        found = true;
+                    }
+                }
+            }
+
+            if (found && maxX >= minX)
+            {
+                visualCenterOffsetX = (minX + maxX) / 2f;
+                visualTopOffsetY = minY;
+            }
+        }
+
+        private int GetSpriteBaseDrawX()
+        {
+            return (ClientSize.Width - FrameDrawSize) / 2;
+        }
+
+        private int GetCharacterCenterX(bool includeWobble)
+        {
+            bool isWalking = hasTarget && !isDragging && !isDizzy && !isSleeping && !isSurprised;
+            bool isBubbleOpen = speechBubble != null && !speechBubble.IsDisposed && speechBubble.Visible;
+            bool usesFlippedSprite = facingLeft && (isWalking || (!isBubbleOpen && smileTicksRemaining <= 0 && !isSleeping && !isSurprised && !isDizzy));
+
+            float localCenterX = usesFlippedSprite
+                ? (FrameDrawSize - visualCenterOffsetX)
+                : visualCenterOffsetX;
+
+            int centerX = (int)Math.Round(GetSpriteBaseDrawX() + localCenterX);
+            if (includeWobble && isDizzy)
+            {
+                centerX += currentWobbleX;
+            }
+            return centerX;
+        }
+
+        private Bitmap ExtractCell(Bitmap source, int x, int y, int w, int h)
+        {
+            Bitmap bmp = new Bitmap(FrameDrawSize, FrameDrawSize, PixelFormat.Format32bppArgb);
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+                g.Clear(Color.Transparent);
+                g.DrawImage(source, new Rectangle(0, 0, FrameDrawSize, FrameDrawSize), new Rectangle(x, y, w, h), GraphicsUnit.Pixel);
+            }
+            return bmp;
+        }
+
+        private void InitTimers()
+        {
+            moveTimer = new System.Windows.Forms.Timer { Interval = 30 };
+            moveTimer.Tick += MoveTimer_Tick;
+            moveTimer.Start();
+
+            // Yalnızca yürüme kareleri 1.2x hızında (75 ms) oynar
+            animTimer = new System.Windows.Forms.Timer { Interval = 75 };
+            animTimer.Tick += AnimTimer_Tick;
+            animTimer.Start();
+
+            bubbleTimer = new System.Windows.Forms.Timer { Interval = 4800 };
+            bubbleTimer.Tick += (s, e) =>
+            {
+                bubbleTimer.Stop();
+                if (speechBubble != null && !speechBubble.IsDisposed)
+                {
+                    speechBubble.Hide();
+                }
+                Invalidate();
+            };
+        }
+
+        private void RegisterInteraction(bool wakeUp = true, bool withSurprise = false)
+        {
+            lastInteractionTime = DateTime.UtcNow;
+            if (wakeUp)
+            {
+                WakeUp(withSurprise);
+            }
+        }
+
+        public void WakeUp(bool withSurprise = false)
+        {
+            bool wasSleeping = isSleeping;
+            isSleeping = false;
+
+            if (withSurprise)
+            {
+                TriggerSurprise();
+            }
+
+            if (wasSleeping)
+            {
+                RefreshMenuLanguage();
+            }
+
+            Invalidate();
+        }
+
+        private void TriggerSurprise()
+        {
+            isSurprised = true;
+            surpriseFrameIndex = 0;
+            surpriseCompletedCycles = 0;
+            Invalidate();
+        }
+
+        private void TriggerDizzy()
+        {
+            isDizzy = true;
+            isSurprised = false;
+            hasTarget = false;
+            dizzyTicksRemaining = 85;
+            starAngle = 0f;
+            currentWobbleX = 0;
+
+            int lineNum = rng.Next(1, 5); // MascotDizzy1 .. MascotDizzy4
+            string key = $"MascotDizzy{lineNum}";
+
+            string dizzyMsg = lineNum switch
+            {
+                1 => GetLocalizedText(
+                    key,
+                    "Waaah dur dur, başım çok döndü~! Her yer dönüyor~ (@_@) 💫",
+                    "Waaah stop stop, I'm so dizzy~! Everything is spinning~ (@_@) 💫",
+                    "わぁっ止めて止めて、目が回るよ〜！全部回ってる〜 (@_@) 💫"),
+                2 => GetLocalizedText(
+                    key,
+                    "Ayy çok hızlı! Her yerde küçük yıldızlar görüyorum~ ☆(＞＜)☆",
+                    "Ouchhh too fast! I'm seeing little stars everywhere~ ☆(＞＜)☆",
+                    "あうっ速すぎるよ！あちこちに小さな星が見える〜 ☆(＞＜)☆"),
+                3 => GetLocalizedText(
+                    key,
+                    "Yavaşlaaa! Kendimi hız treninde sandım~ (×_×) 🌀",
+                    "Slow downnn! Thought I was on a rollercoaster~ (×_×) 🌀",
+                    "ゆっくりして〜！ジェットコースターに乗ってるかと思った〜 (×_×) 🌀"),
+                _ => GetLocalizedText(
+                    key,
+                    "İii~ Beni öyle sallama, dengemi kaybettim~ (＠_＠;) ✨",
+                    "Eek~ Don't shake me like that, I lost my balance~ (＠_＠;) ✨",
+                    "ひゃっ〜そんなに揺らさないで、バランス崩れちゃう〜 (＠_＠;) ✨")
+            };
+
+            Speak(dizzyMsg);
+            Invalidate();
+        }
+
+        private void TriggerImmediateIdleExpression()
+        {
+            int roll = rng.Next(100);
+            if (roll < 55)
+            {
+                isSurprised = false;
+                smileTicksRemaining = rng.Next(26, 42);
+                subFrameIndex = 0;
+            }
+            else
+            {
+                TriggerSurprise();
+            }
+            idleExpressionCooldown = rng.Next(30, 50);
+            Invalidate();
+        }
+
+        private void MoveTimer_Tick(object sender, EventArgs e)
+        {
+            if (IsDisposed || Disposing)
+                return;
+
+            // Baş dönmesi sayacı sürükleme devam etse bile aksın
+            if (isDizzy)
+            {
+                dizzyTicksRemaining--;
+                starAngle += 0.28f;
+                currentWobbleX = (int)Math.Round(Math.Sin(starAngle * 3.2) * 4.0);
+
+                if (dizzyTicksRemaining <= 0)
+                {
+                    isDizzy = false;
+                    currentWobbleX = 0;
+                    smileTicksRemaining = 20;
+                    subFrameIndex = 0;
+                }
+                UpdateBubblePosition();
+                Invalidate();
+
+                if (isDragging || isDizzy)
+                    return;
+            }
+            else
+            {
+                currentWobbleX = 0;
+            }
+
+            if (isDragging)
+            {
+                UpdateBubblePosition();
+                return;
+            }
+
+            // 30 saniye boyunca kullanıcı etkileşimi olmadıysa uyu
+            if (!isSleeping && (DateTime.UtcNow - lastInteractionTime).TotalSeconds >= SleepAfterSeconds)
+            {
+                isSleeping = true;
+                isSurprised = false;
+                hasTarget = false;
+                subFrameIndex = 0;
+                RefreshMenuLanguage();
+                Invalidate();
+                return;
+            }
+
+            if (isSleeping)
+            {
+                UpdateBubblePosition();
+                return;
+            }
+
+            // Konuşma balonu açıkken olduğu yerde durup kullanıcıya gülümser
+            bool isBubbleOpen = speechBubble != null && !speechBubble.IsDisposed && speechBubble.Visible;
+            if (isBubbleOpen || isSurprised)
+            {
+                UpdateBubblePosition();
+                return;
+            }
+
+            Rectangle workArea = Screen.FromControl(this).WorkingArea;
+
+            // Hedef yoksa durakla ve idle ifadelerini oynat
+            if (!hasTarget)
+            {
+                if (idlePauseTicks > 0)
+                {
+                    idlePauseTicks--;
+                    idleExpressionCooldown--;
+
+                    if (idleExpressionCooldown <= 0 && smileTicksRemaining <= 0 && !isSurprised)
+                    {
+                        TriggerImmediateIdleExpression();
+                    }
+
+                    UpdateBubblePosition();
+                    return;
+                }
+
+                // Ekranın herhangi bir yerine rastgele 2D hedef seç
+                int minX = workArea.Left + 16;
+                int maxX = Math.Max(minX + 40, workArea.Right - Width - 16);
+                int minY = workArea.Top + 16;
+                int maxY = Math.Max(minY + 40, workArea.Bottom - Height - 16);
+
+                int nextX = rng.Next(minX, maxX);
+                int nextY = rng.Next(minY, maxY);
+
+                for (int attempt = 0; attempt < 6; attempt++)
+                {
+                    double distCheck = Math.Sqrt(Math.Pow(nextX - Left, 2) + Math.Pow(nextY - Top, 2));
+                    if (distCheck >= 110)
+                        break;
+                    nextX = rng.Next(minX, maxX);
+                    nextY = rng.Next(minY, maxY);
+                }
+
+                targetX = nextX;
+                targetY = nextY;
+                exactX = Left;
+                exactY = Top;
+                hasTarget = true;
+
+                if (walkFramesRight != null && walkFramesRight.Length > 1)
+                {
+                    walkFrameIndex = 1;
+                }
+            }
+
+            float diffX = targetX - exactX;
+            float diffY = targetY - exactY;
+            float distance = (float)Math.Sqrt(diffX * diffX + diffY * diffY);
+
+            // Hedefe ulaştığında anında dur ve idle animasyonuna geç
+            if (distance <= WalkSpeed)
+            {
+                exactX = targetX;
+                exactY = targetY;
+                Location = new Point(targetX, targetY);
+                hasTarget = false;
+                idlePauseTicks = rng.Next(55, 110);
+
+                TriggerImmediateIdleExpression();
+                UpdateBubblePosition();
+                return;
+            }
+
+            float stepX = (diffX / distance) * WalkSpeed;
+            float stepY = (diffY / distance) * WalkSpeed;
+
+            if (Math.Abs(stepX) > 0.05f)
+            {
+                facingLeft = stepX < 0;
+            }
+
+            exactX += stepX;
+            exactY += stepY;
+            Location = new Point((int)Math.Round(exactX), (int)Math.Round(exactY));
+            UpdateBubblePosition();
+        }
+
+        private void AnimTimer_Tick(object sender, EventArgs e)
+        {
+            if (IsDisposed || Disposing)
+                return;
+
+            animTickCounter++;
+
+            if (smileTicksRemaining > 0)
+            {
+                smileTicksRemaining--;
+            }
+
+            // 1. Şaşırma animasyonu (doğal yavaş ritim)
+            if (isSurprised)
+            {
+                if (animTickCounter % 3 == 0)
+                {
+                    surpriseFrameIndex++;
+                    if (surpriseFrameIndex >= surpriseFrames.Length)
+                    {
+                        surpriseFrameIndex = 0;
+                        surpriseCompletedCycles++;
+
+                        if (surpriseCompletedCycles >= MaxSurpriseCycles)
+                        {
+                            isSurprised = false;
+                            smileTicksRemaining = 20;
+                            subFrameIndex = 0;
+                        }
+                    }
+                }
+                Invalidate();
+                return;
+            }
+
+            // 2. Uyuma animasyonu (doğal yavaş nefes ritmi)
+            if (isSleeping)
+            {
+                if (animTickCounter % 6 == 0)
+                {
+                    subFrameIndex = (subFrameIndex + 1) % sleepFrames.Length;
+                }
+                Invalidate();
+                return;
+            }
+
+            bool isBubbleOpen = speechBubble != null && !speechBubble.IsDisposed && speechBubble.Visible;
+
+            // 3. Konuşurken (MascotSay / Speak) gülümseme animasyonu
+            if (isBubbleOpen && !isDizzy)
+            {
+                if (animTickCounter % 4 == 0)
+                {
+                    subFrameIndex = (subFrameIndex + 1) % smileFrames.Length;
+                }
+                Invalidate();
+                return;
+            }
+
+            bool isWalking = hasTarget && !isDragging && !isDizzy;
+
+            // 4. Yalnızca yürüme animasyonu 1.2x hızında (her 75 ms tick'te ilerler)
+            if (isWalking)
+            {
+                walkFrameIndex = (walkFrameIndex + 1) % walkFramesRight.Length;
+            }
+            else
+            {
+                walkFrameIndex = 0;
+
+                if (smileTicksRemaining > 0 && animTickCounter % 4 == 0)
+                {
+                    subFrameIndex = (subFrameIndex + 1) % smileFrames.Length;
+                }
+            }
+
+            Invalidate();
+        }
+
+        private Bitmap GetCurrentFrame()
+        {
+            // Baş dönmesi sırasında şaşkın/sersemlemiş yüz kareleri dönüşümlü oynar
+            if (isDizzy && surpriseFrames != null && surpriseFrames.Length > 0)
+                return surpriseFrames[(dizzyTicksRemaining / 3) % surpriseFrames.Length];
+
+            if (isSurprised && surpriseFrames != null && surpriseFrames.Length > 0)
+                return surpriseFrames[surpriseFrameIndex % surpriseFrames.Length];
+
+            if (isSleeping && sleepFrames != null && sleepFrames.Length > 0)
+                return sleepFrames[subFrameIndex % sleepFrames.Length];
+
+            // Konuşma balonu açıkken (MascotSay / Speak) mutlaka gülümseme karesi oynar
+            bool isBubbleOpen = speechBubble != null && !speechBubble.IsDisposed && speechBubble.Visible;
+            if (isBubbleOpen && smileFrames != null && smileFrames.Length > 0)
+                return smileFrames[subFrameIndex % smileFrames.Length];
+
+            bool isWalking = hasTarget && !isDragging && !isDizzy;
+            if (isWalking)
+            {
+                Bitmap[] activeWalkSet = facingLeft ? walkFramesLeft : walkFramesRight;
+                if (activeWalkSet != null && activeWalkSet.Length > 0)
+                    return activeWalkSet[walkFrameIndex % activeWalkSet.Length];
+            }
+
+            if (smileTicksRemaining > 0 && smileFrames != null && smileFrames.Length > 0)
+                return smileFrames[subFrameIndex % smileFrames.Length];
+
+            Bitmap[] walkSet = facingLeft ? walkFramesLeft : walkFramesRight;
+            if (walkSet != null && walkSet.Length > 0)
+                return walkSet[0];
+
+            return null;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            // TransparencyKey (Magenta) ile pembe kenar izi oluşmaması için keskin çizim
+            g.SmoothingMode = SmoothingMode.None;
+
+            int wobbleX = isDizzy ? currentWobbleX : 0;
+            int drawX = GetSpriteBaseDrawX() + wobbleX;
+
+            Bitmap frame = GetCurrentFrame();
+            if (frame != null)
+            {
+                g.DrawImage(frame, new Rectangle(drawX, TopEffectSpace, FrameDrawSize, FrameDrawSize));
+            }
+
+            // Kafa üstü sarsılma ve baş dönmesi efektleri (karakterin gerçek kafa merkezine hizalı)
+            if (isDizzy)
+            {
+                int centerX = GetCharacterCenterX(includeWobble: true);
+                int headTopY = TopEffectSpace + visualTopOffsetY;
+                int centerY = Math.Max(12, headTopY - 4);
+
+                // Sağ üstte küçük baş dönmesi spirali
+                DrawDizzySpiral(g, centerX + 24, centerY + 10);
+
+                // Kafanın etrafında yörüngede dönen 4 adet 4 köşeli yıldız
+                Color[] starColors =
+                {
+                    Color.Gold,
+                    Color.DeepSkyBlue,
+                    Color.HotPink,
+                    Color.LemonChiffon
+                };
+
+                for (int i = 0; i < 4; i++)
+                {
+                    double a = starAngle + (i * Math.PI * 2.0 / 4.0);
+                    int sx = centerX + (int)Math.Round(Math.Cos(a) * 24.0);
+                    int sy = centerY + (int)Math.Round(Math.Sin(a) * 6.0);
+                    int outerR = (i % 2 == 0) ? 7 : 5;
+                    int innerR = (i % 2 == 0) ? 3 : 2;
+
+                    DrawFourPointStar(g, sx, sy, outerR, innerR, starColors[i]);
+                }
+            }
+        }
+
+        private void DrawFourPointStar(Graphics g, int cx, int cy, int outerR, int innerR, Color fillColor)
+        {
+            Point[] pts =
+            {
+                new Point(cx, cy - outerR),
+                new Point(cx + innerR, cy - innerR),
+                new Point(cx + outerR, cy),
+                new Point(cx + innerR, cy + innerR),
+                new Point(cx, cy + outerR),
+                new Point(cx - innerR, cy + innerR),
+                new Point(cx - outerR, cy),
+                new Point(cx - innerR, cy - innerR)
+            };
+
+            using (SolidBrush brush = new SolidBrush(fillColor))
+            using (Pen outline = new Pen(Color.FromArgb(35, 35, 50), 1f))
+            {
+                g.FillPolygon(brush, pts);
+                g.DrawPolygon(outline, pts);
+            }
+        }
+
+        private void DrawDizzySpiral(Graphics g, int cx, int cy)
+        {
+            using (Pen outline = new Pen(Color.FromArgb(35, 35, 50), 3f))
+            using (Pen inner = new Pen(Color.Gold, 1.5f))
+            {
+                g.DrawArc(outline, cx - 7, cy - 7, 14, 14, 0, 290);
+                g.DrawArc(outline, cx - 4, cy - 4, 8, 8, 40, 260);
+
+                g.DrawArc(inner, cx - 7, cy - 7, 14, 14, 0, 290);
+                g.DrawArc(inner, cx - 4, cy - 4, 8, 8, 40, 260);
+            }
+        }
+
+        private void MascotForm_MouseDown(object sender, MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                RegisterInteraction(wakeUp: true, withSurprise: false);
+                isDragging = true;
+                hasTarget = false;
+                dragStartCursor = Cursor.Position;
+                dragStartForm = Location;
+                lastMousePos = Cursor.Position;
+                lastMouseTime = DateTime.UtcNow;
+                lastMoveVecX = 0;
+                lastMoveVecY = 0;
+                dragShakeEnergy = 0f;
+            }
+            else if (e.Button == MouseButtons.Right)
+            {
+                lastInteractionTime = DateTime.UtcNow;
+                RefreshMenuLanguage();
+            }
+        }
+
+        private void MascotForm_MouseMove(object sender, MouseEventArgs e)
+        {
+            if (!isDragging)
+                return;
+
+            lastInteractionTime = DateTime.UtcNow;
+
+            Point cur = Cursor.Position;
+            int dx = cur.X - dragStartCursor.X;
+            int dy = cur.Y - dragStartCursor.Y;
+
+            int newX = dragStartForm.X + dx;
+            int newY = dragStartForm.Y + dy;
+            exactX = newX;
+            exactY = newY;
+            Location = new Point(newX, newY);
+            UpdateBubblePosition();
+
+            // Hızlı sürükleme ve sağa-sola sarsma algılama
+            double dt = (DateTime.UtcNow - lastMouseTime).TotalSeconds;
+            if (dt > 0.004)
+            {
+                double moveDx = cur.X - lastMousePos.X;
+                double moveDy = cur.Y - lastMousePos.Y;
+                double dist = Math.Sqrt(moveDx * moveDx + moveDy * moveDy);
+                double speed = dist / dt;
+
+                // Ani yön değiştirme (sallama) bonusu
+                bool reversedDirection = ((moveDx * lastMoveVecX) + (moveDy * lastMoveVecY)) < 0 && dist > 4;
+                if (reversedDirection && speed > 750)
+                {
+                    dragShakeEnergy += 280f;
+                }
+
+                if (speed > 1250)
+                {
+                    dragShakeEnergy += (float)(speed * dt * 1.2f);
+                }
+                else
+                {
+                    dragShakeEnergy = Math.Max(0f, dragShakeEnergy - 30f);
+                }
+
+                if (dragShakeEnergy > 850f && !isDizzy)
+                {
+                    TriggerDizzy();
+                }
+
+                if (dist > 1)
+                {
+                    lastMoveVecX = moveDx;
+                    lastMoveVecY = moveDy;
+                }
+            }
+
+            lastMousePos = cur;
+            lastMouseTime = DateTime.UtcNow;
+        }
+
+        private void MascotForm_MouseUp(object sender, MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left && isDragging)
+            {
+                isDragging = false;
+                exactX = Left;
+                exactY = Top;
+                idlePauseTicks = 25;
+                if (!isDizzy)
+                {
+                    TriggerImmediateIdleExpression();
+                }
+            }
+        }
+
+        private void MascotForm_MouseClick(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left || isDizzy)
+                return;
+
+            int dist = Math.Abs(Cursor.Position.X - dragStartCursor.X) + Math.Abs(Cursor.Position.Y - dragStartCursor.Y);
+            if (dist > 6)
+                return;
+
+            RegisterInteraction(wakeUp: true, withSurprise: true);
+        }
+
+        private void MascotForm_DoubleClick(object sender, EventArgs e)
+        {
+            if (isDizzy)
+                return;
+
+            RegisterInteraction(wakeUp: true, withSurprise: false);
+
+            string[] lines =
+            {
+                GetLocalizedText("MascotClick1", "Sistemin gayet akıcı görünüyor!", "Your system is looking super smooth!", "システムはとても快適そうだよ！"),
+                GetLocalizedText("MascotClick2", "FPS düşüşü mü var? Hemen optimize edelim!", "Dropping frames? Let's optimize right away!", "FPSが落ちてる？すぐに最適化しよう！"),
+                GetLocalizedText("MascotClick3", "Ben buradayım, ekranında nöbetteyim!", "I'm right here, on patrol on your screen!", "ここにいるよ、画面で見張り中！")
+            };
+
+            Speak(lines[rng.Next(lines.Length)]);
+        }
+
+        public void MascotSay(string text)
+        {
+            Speak(text);
+        }
+
+        public void Speak(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text) || IsDisposed)
+                return;
+
+            if (InvokeRequired)
+            {
+                try { BeginInvoke(new Action<string>(Speak), text); }
+                catch { }
+                return;
+            }
+
+            lastInteractionTime = DateTime.UtcNow;
+            if (isSleeping)
+            {
+                isSleeping = false;
+                RefreshMenuLanguage();
+            }
+
+            // Baş dönmesi yoksa konuşurken doğrudan gülümseme animasyonunu oynat
+            if (!isDizzy)
+            {
+                isSurprised = false;
+                subFrameIndex = 0;
+                smileTicksRemaining = 48;
+            }
+
+            if (speechBubble == null || speechBubble.IsDisposed)
+            {
+                speechBubble = new SpeakBubbleForm();
+            }
+
+            speechBubble.SetText(text);
+            UpdateBubblePosition();
+
+            if (!speechBubble.Visible)
+            {
+                speechBubble.Show(this);
+            }
+
+            bubbleTimer.Stop();
+            bubbleTimer.Start();
+            Invalidate();
+        }
+
+        private void UpdateBubblePosition()
+        {
+            if (speechBubble == null || speechBubble.IsDisposed || !speechBubble.Visible)
+                return;
+
+            Rectangle screenBounds = Screen.FromControl(this).WorkingArea;
+
+            // Konuşma balonunun ok ucunu karakterin gerçek kafa merkezinin tam üstüne hizala
+            int charCenterX = Left + GetCharacterCenterX(includeWobble: false);
+            int charHeadTopY = Top + TopEffectSpace + visualTopOffsetY;
+
+            int bx = charCenterX - (speechBubble.Width / 2);
+            int by = charHeadTopY - speechBubble.Height - 2;
+
+            bx = Math.Max(screenBounds.Left + 6, Math.Min(bx, screenBounds.Right - speechBubble.Width - 6));
+            by = Math.Max(screenBounds.Top + 6, by);
+
+            speechBubble.Location = new Point(bx, by);
+        }
+
         private void BuildContextMenu()
         {
             mascotMenu = new ContextMenuStrip();
@@ -80,18 +898,14 @@ namespace More_Fps
             itemTalk = new ToolStripMenuItem();
             itemTalk.Click += (s, e) =>
             {
-                WakeUp(withSurprise: false);
+                RegisterInteraction(wakeUp: true, withSurprise: false);
                 MascotForm_DoubleClick(this, EventArgs.Empty);
             };
 
             itemCheer = new ToolStripMenuItem();
             itemCheer.Click += (s, e) =>
             {
-                WakeUp(withSurprise: false);
-                isSurprised = false;
-                smileTicksRemaining = 26;
-                subFrameIndex = 0;
-                Invalidate();
+                RegisterInteraction(wakeUp: true, withSurprise: false);
 
                 string msg = GetLocalizedText(
                     "MascotCheerMsg",
@@ -104,15 +918,19 @@ namespace More_Fps
             itemSleep = new ToolStripMenuItem();
             itemSleep.Click += (s, e) =>
             {
+                lastInteractionTime = DateTime.UtcNow;
                 if (isSleeping)
                 {
                     WakeUp(withSurprise: false);
-                    smileTicksRemaining = 14;
+                    smileTicksRemaining = 24;
+                    subFrameIndex = 0;
                 }
                 else
                 {
                     isSleeping = true;
                     isSurprised = false;
+                    isDizzy = false;
+                    currentWobbleX = 0;
                     hasTarget = false;
                     subFrameIndex = 0;
                     Invalidate();
@@ -123,11 +941,13 @@ namespace More_Fps
             itemReturnHome = new ToolStripMenuItem();
             itemReturnHome.Click += (s, e) =>
             {
-                WakeUp(withSurprise: false);
+                RegisterInteraction(wakeUp: true, withSurprise: false);
+                isDizzy = false;
+                currentWobbleX = 0;
                 hasTarget = false;
                 PlaceInitialPosition();
                 UpdateBubblePosition();
-                Invalidate();
+                TriggerImmediateIdleExpression();
             };
 
             itemClose = new ToolStripMenuItem();
@@ -161,10 +981,7 @@ namespace More_Fps
 
             if (InvokeRequired)
             {
-                try
-                {
-                    BeginInvoke(new Action(RefreshMenuLanguage));
-                }
+                try { BeginInvoke(new Action(RefreshMenuLanguage)); }
                 catch { }
                 return;
             }
@@ -189,763 +1006,22 @@ namespace More_Fps
                 itemClose.Text = GetLocalizedText("MascotMenuClose", "Gizle", "Hide", "非表示");
         }
 
-        public MascotForm(Form owner)
+        private string GetLocalizedText(string key, string tr, string eng, string jpn)
         {
-            ownerForm = owner;
+            string val = Language.Get(key);
+            if (!string.IsNullOrWhiteSpace(val) && val != key)
+                return val;
 
-            FormBorderStyle = FormBorderStyle.None;
-            ShowInTaskbar = false;
-            TopMost = true;
-            StartPosition = FormStartPosition.Manual;
-            Size = new Size(RenderSize, RenderSize + 24);
-            BackColor = Color.Magenta;
-            TransparencyKey = Color.Magenta;
-            DoubleBuffered = true;
-            Cursor = Cursors.Hand;
-
-            LoadSpriteSheet();
-            PlaceInitialPosition();
-            BuildContextMenu();
-
-            speechBubble = new SpeakBubbleForm();
-
-            moveTimer = new System.Windows.Forms.Timer { Interval = 30 };
-            moveTimer.Tick += MoveTimer_Tick;
-            moveTimer.Start();
-
-            animTimer = new System.Windows.Forms.Timer { Interval = 110 };
-            animTimer.Tick += AnimTimer_Tick;
-            animTimer.Start();
-
-            bubbleTimer = new System.Windows.Forms.Timer { Interval = 4200 };
-            bubbleTimer.Tick += BubbleTimer_Tick;
-
-            MouseDown += MascotForm_MouseDown;
-            MouseMove += MascotForm_MouseMove;
-            MouseUp += MascotForm_MouseUp;
-            DoubleClick += MascotForm_DoubleClick;
-            LocationChanged += (s, e) => UpdateBubblePosition();
-
-            if (ownerForm != null)
-            {
-                ownerForm.FormClosed += OwnerForm_FormClosed;
-            }
+            if (Language.CurrentLang == "ENG") return eng;
+            if (Language.CurrentLang == "JPN") return jpn;
+            return tr;
         }
 
-        private void OwnerForm_FormClosed(object sender, FormClosedEventArgs e)
+        protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (!IsDisposed)
-            {
-                Close();
-            }
-        }
-
-        private void PlaceInitialPosition()
-        {
-            Rectangle workArea = Screen.PrimaryScreen != null
-                ? Screen.PrimaryScreen.WorkingArea
-                : new Rectangle(0, 0, 1280, 720);
-
-            int startX = workArea.Right - Width - 40;
-            int startY = workArea.Bottom - Height;
-
-            if (ownerForm != null && !ownerForm.IsDisposed)
-            {
-                startX = Math.Max(workArea.Left + 10, Math.Min(workArea.Right - Width - 10, ownerForm.Right - Width - 20));
-                startY = workArea.Bottom - Height;
-            }
-
-            Location = new Point(startX, startY);
-            targetX = startX;
-            targetY = startY;
-        }
-
-        private void LoadSpriteSheet()
-        {
-            Bitmap rawSheet = FindSpriteSheetBitmap();
-            if (rawSheet == null)
-            {
-                // Yedek boş kare oluştur (çökmeyi önler)
-                Bitmap fallback = new Bitmap(RenderSize, RenderSize);
-                walkFramesRight = new[] { fallback };
-                walkFramesLeft = new[] { (Bitmap)fallback.Clone() };
-                surpriseFrames = new[] { (Bitmap)fallback.Clone(), (Bitmap)fallback.Clone() };
-                sleepFrames = new[] { (Bitmap)fallback.Clone(), (Bitmap)fallback.Clone() };
-                smileFrames = new[] { (Bitmap)fallback.Clone(), (Bitmap)fallback.Clone() };
-                return;
-            }
-
-            using (rawSheet)
-            {
-                Bitmap cleanSheet = EnsureCleanAlpha(rawSheet);
-                using (cleanSheet)
-                {
-                    int cellW = cleanSheet.Width / SheetCols;
-                    int cellH = cleanSheet.Height / SheetRows;
-
-                    // 1. ve 2. Satır (Satır 0 ve 1, her biri 8 kare = toplam 16 yürüme karesi)
-                    var rightList = new List<Bitmap>(16);
-                    var leftList = new List<Bitmap>(16);
-
-                    for (int r = 0; r < 2; r++)
-                    {
-                        for (int c = 0; c < SheetCols; c++)
-                        {
-                            Bitmap frameRight = ExtractScaledFrame(cleanSheet, c, r, cellW, cellH);
-                            Bitmap frameLeft = (Bitmap)frameRight.Clone();
-                            frameLeft.RotateFlip(RotateFlipType.RotateNoneFlipX);
-
-                            rightList.Add(frameRight);
-                            leftList.Add(frameLeft);
-                        }
-                    }
-
-                    walkFramesRight = rightList.ToArray();
-                    walkFramesLeft = leftList.ToArray();
-
-                    // 3. Satır (index 2):
-                    // 1 ve 2. kare -> Şaşırma (col 0, 1)
-                    surpriseFrames = new[]
-                    {
-                        ExtractScaledFrame(cleanSheet, 0, 2, cellW, cellH),
-                        ExtractScaledFrame(cleanSheet, 1, 2, cellW, cellH)
-                    };
-
-                    // 3 ve 4. kare -> Uyuma (col 2, 3)
-                    sleepFrames = new[]
-                    {
-                        ExtractScaledFrame(cleanSheet, 2, 2, cellW, cellH),
-                        ExtractScaledFrame(cleanSheet, 3, 2, cellW, cellH)
-                    };
-
-                    // 5 ve 6. kare -> Gülümseme (col 4, 5)
-                    smileFrames = new[]
-                    {
-                        ExtractScaledFrame(cleanSheet, 4, 2, cellW, cellH),
-                        ExtractScaledFrame(cleanSheet, 5, 2, cellW, cellH)
-                    };
-                }
-            }
-        }
-
-        private Bitmap FindSpriteSheetBitmap()
-        {
-            // 1. Properties.Resources içinde "anime" veya sprite sheet kaynağını ara
-            try
-            {
-                PropertyInfo[] props = typeof(Properties.Resources).GetProperties(
-                    BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
-
-                Bitmap fallbackResource = null;
-                foreach (PropertyInfo prop in props)
-                {
-                    if (typeof(Bitmap).IsAssignableFrom(prop.PropertyType))
-                    {
-                        Bitmap bmp = prop.GetValue(null, null) as Bitmap;
-                        if (bmp != null)
-                        {
-                            string name = prop.Name.ToLowerInvariant();
-                            if (name.Contains("anime") || name.Contains("mascot") || name.Contains("sprite"))
-                            {
-                                return new Bitmap(bmp);
-                            }
-                            if (bmp.Width > bmp.Height * 2)
-                            {
-                                fallbackResource = new Bitmap(bmp);
-                            }
-                        }
-                    }
-                }
-
-                if (fallbackResource != null)
-                    return fallbackResource;
-            }
-            catch { }
-
-            // 2. Exe klasöründe veya Assets altında anime.png ara
-            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            string[] candidatePaths =
-            {
-                Path.Combine(baseDir, "anime.png"),
-                Path.Combine(baseDir, "Assets", "anime.png"),
-                Path.Combine(baseDir, "Resources", "anime.png")
-            };
-
-            foreach (string path in candidatePaths)
-            {
-                if (File.Exists(path))
-                {
-                    return new Bitmap(path);
-                }
-            }
-
-            return null;
-        }
-
-        private Bitmap EnsureCleanAlpha(Bitmap source)
-        {
-            Bitmap bmp = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
-            using (Graphics g = Graphics.FromImage(bmp))
-            {
-                g.DrawImage(source, 0, 0, source.Width, source.Height);
-            }
-
-            // Eğer görsel şeffaf değil de düz beyaz arka planla kaydedildiyse dış beyazlığı temizle
-            Color corner = bmp.GetPixel(0, 0);
-            if (corner.A == 255 && corner.R > 245 && corner.G > 245 && corner.B > 245)
-            {
-                bool[,] visited = new bool[bmp.Width, bmp.Height];
-                Queue<Point> queue = new Queue<Point>();
-                queue.Enqueue(new Point(0, 0));
-                queue.Enqueue(new Point(bmp.Width - 1, 0));
-                queue.Enqueue(new Point(0, bmp.Height - 1));
-                queue.Enqueue(new Point(bmp.Width - 1, bmp.Height - 1));
-
-                while (queue.Count > 0)
-                {
-                    Point p = queue.Dequeue();
-                    if (p.X < 0 || p.Y < 0 || p.X >= bmp.Width || p.Y >= bmp.Height)
-                        continue;
-                    if (visited[p.X, p.Y])
-                        continue;
-
-                    visited[p.X, p.Y] = true;
-                    Color c = bmp.GetPixel(p.X, p.Y);
-                    if (c.R > 240 && c.G > 240 && c.B > 240)
-                    {
-                        bmp.SetPixel(p.X, p.Y, Color.Transparent);
-                        queue.Enqueue(new Point(p.X + 1, p.Y));
-                        queue.Enqueue(new Point(p.X - 1, p.Y));
-                        queue.Enqueue(new Point(p.X, p.Y + 1));
-                        queue.Enqueue(new Point(p.X, p.Y - 1));
-                    }
-                }
-            }
-
-            return bmp;
-        }
-
-        private Bitmap ExtractScaledFrame(Bitmap sheet, int col, int row, int cellW, int cellH)
-        {
-            Bitmap dest = new Bitmap(RenderSize, RenderSize, PixelFormat.Format32bppArgb);
-            using (Graphics g = Graphics.FromImage(dest))
-            {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.SmoothingMode = SmoothingMode.HighQuality;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.Clear(Color.Transparent);
-
-                Rectangle srcRect = new Rectangle(col * cellW, row * cellH, cellW, cellH);
-
-                // En-boy oranını koruyarak RenderSize içine alt-orta hizalı yerleştir
-                float scale = Math.Min((float)RenderSize / cellW, (float)RenderSize / cellH);
-                int drawW = (int)(cellW * scale);
-                int drawH = (int)(cellH * scale);
-                int drawX = (RenderSize - drawW) / 2;
-                int drawY = RenderSize - drawH;
-
-                g.DrawImage(sheet, new Rectangle(drawX, drawY, drawW, drawH), srcRect, GraphicsUnit.Pixel);
-            }
-            return dest;
-        }
-
-        // Şaşırma animasyonunu başlatır (üst üste en fazla MaxSurpriseCycles = 2 kez oynar)
-        private void TriggerSurprise()
-        {
-            isSleeping = false;
-            lastActiveTime = DateTime.UtcNow;
-            isSurprised = true;
-            surpriseFrameIndex = 0;
-            surpriseCompletedCycles = 0;
-            Invalidate();
-        }
-
-        private void WakeUp(bool withSurprise = false)
-        {
-            bool wasSleeping = isSleeping;
-            isSleeping = false;
-            lastActiveTime = DateTime.UtcNow;
-
-            if (wasSleeping && withSurprise)
-            {
-                TriggerSurprise();
-            }
-        }
-
-        private void MoveTimer_Tick(object sender, EventArgs e)
-        {
-            if (IsDisposed || Disposing)
-                return;
-
-            // Sürüklenirken veya başı dönerken otomatik yürüme durur
-            if (isDragging)
-                return;
-
-            if (isDizzy)
-            {
-                dizzyTicksRemaining--;
-                starAngle += 0.25f;
-                if (dizzyTicksRemaining <= 0)
-                {
-                    isDizzy = false;
-                    smileTicksRemaining = 12;
-                }
-                Invalidate();
-                return;
-            }
-
-            // Şaşırıyorsa yerinden kıpırdamadan animasyonu tamamlar
-            if (isSurprised)
-                return;
-
-            // Kendi kendine yürürken ~1 dakika (60 sn) geçtiyse uyuma moduna geç
-            if (!isSleeping && (DateTime.UtcNow - lastActiveTime).TotalSeconds >= SleepAfterSeconds)
-            {
-                isSleeping = true;
-                hasTarget = false;
-                subFrameIndex = 0;
-                Invalidate();
-                return;
-            }
-
-            if (isSleeping)
-                return;
-
-            Rectangle workArea = Screen.FromControl(this).WorkingArea;
-            int groundY = workArea.Bottom - Height;
-
-            // Yeni hedef seç
-            if (!hasTarget)
-            {
-                if (idlePauseTicks > 0)
-                {
-                    idlePauseTicks--;
-                    return;
-                }
-
-                int minX = workArea.Left + 20;
-                int maxX = Math.Max(minX + 40, workArea.Right - Width - 20);
-                targetX = rng.Next(minX, maxX);
-                targetY = groundY;
-                hasTarget = true;
-
-                // Yürüyüş başlar başlamaz beklemeden ilk hareket karesine geç
-                if (walkFramesRight != null && walkFramesRight.Length > 1)
-                {
-                    walkFrameIndex = 1;
-                }
-            }
-
-            int dx = targetX - Left;
-            int dy = targetY - Top;
-
-            if (Math.Abs(dx) <= 3 && Math.Abs(dy) <= 3)
-            {
-                Location = new Point(targetX, targetY);
-                hasTarget = false;
-                idlePauseTicks = rng.Next(45, 110); // Kısa duraklama (~1.5 - 3 sn)
-                Invalidate();
-                return;
-            }
-
-            int stepX = Math.Sign(dx) * Math.Min(2, Math.Abs(dx));
-            int stepY = Math.Sign(dy) * Math.Min(3, Math.Abs(dy));
-
-            if (stepX < 0) facingLeft = true;
-            else if (stepX > 0) facingLeft = false;
-
-            Left += stepX;
-            Top += stepY;
-        }
-
-        private void AnimTimer_Tick(object sender, EventArgs e)
-        {
-            if (IsDisposed || Disposing)
-                return;
-
-            animTickCounter++;
-
-            if (smileTicksRemaining > 0)
-            {
-                smileTicksRemaining--;
-            }
-
-            // 1. Şaşırma animasyonu: En fazla 2 döngü (MaxSurpriseCycles) oynar ve durur
-            if (isSurprised)
-            {
-                if (animTickCounter % 2 == 0)
-                {
-                    surpriseFrameIndex++;
-                    if (surpriseFrameIndex >= surpriseFrames.Length)
-                    {
-                        surpriseFrameIndex = 0;
-                        surpriseCompletedCycles++;
-
-                        if (surpriseCompletedCycles >= MaxSurpriseCycles)
-                        {
-                            isSurprised = false;
-                            smileTicksRemaining = 10;
-                        }
-                    }
-                }
-                Invalidate();
-                return;
-            }
-
-            // 2. Uyuma animasyonu: Yavaş nefes alma ritmi
-            if (isSleeping)
-            {
-                if (animTickCounter % 5 == 0)
-                {
-                    subFrameIndex = (subFrameIndex + 1) % sleepFrames.Length;
-                }
-                Invalidate();
-                return;
-            }
-
-            bool isWalking = hasTarget && !isDragging && !isDizzy;
-
-            // 3. Yürüme animasyonu (16 kare) — hareket halindeyken gülümsemeyi beklemeden anında oynar
-            if (isWalking)
-            {
-                walkFrameIndex = (walkFrameIndex + 1) % walkFramesRight.Length;
-            }
-            else
-            {
-                walkFrameIndex = 0;
-
-                // Dururken gülümseme / konuşma animasyonu
-                bool isBubbleOpen = speechBubble != null && !speechBubble.IsDisposed && speechBubble.Visible;
-                if ((smileTicksRemaining > 0 || isBubbleOpen) && animTickCounter % 3 == 0)
-                {
-                    subFrameIndex = (subFrameIndex + 1) % smileFrames.Length;
-                }
-            }
-
-            Invalidate();
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            base.OnPaint(e);
-
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-
-            Bitmap frameToDraw = GetCurrentFrame();
-            if (frameToDraw != null)
-            {
-                int offsetX = 0;
-                if (isDizzy)
-                {
-                    offsetX = (int)(Math.Sin(starAngle * 2.0) * 5);
-                }
-
-                g.DrawImage(frameToDraw, offsetX, 24, RenderSize, RenderSize);
-            }
-
-            // Uyurken kafa üstünde hafif Zzz göstergesi
-            if (isSleeping)
-            {
-                using (Font zFont = new Font("Segoe UI", 10f, FontStyle.Bold))
-                using (Brush zBrush = new SolidBrush(Color.FromArgb(235, 220, 245)))
-                {
-                    float bob = (subFrameIndex == 0) ? 0f : -3f;
-                    g.DrawString("Zzz", zFont, zBrush, (RenderSize / 2f) + 18f, 12f + bob);
-                }
-            }
-
-            // Başı dönerken kafa üstünde dönen yıldızlar
-            if (isDizzy)
-            {
-                DrawDizzyStars(g);
-            }
-        }
-
-        private Bitmap GetCurrentFrame()
-        {
-            if (isSurprised && surpriseFrames != null && surpriseFrames.Length > 0)
-                return surpriseFrames[surpriseFrameIndex % surpriseFrames.Length];
-
-            if (isSleeping && sleepFrames != null && sleepFrames.Length > 0)
-                return sleepFrames[subFrameIndex % sleepFrames.Length];
-
-            // Karakter hareket halindeyse gülümseme süresini beklemeden doğrudan yürüme karesini çiz
-            bool isWalking = hasTarget && !isDragging && !isDizzy;
-            if (isWalking)
-            {
-                Bitmap[] activeWalkSet = facingLeft ? walkFramesLeft : walkFramesRight;
-                if (activeWalkSet != null && activeWalkSet.Length > 0)
-                    return activeWalkSet[walkFrameIndex % activeWalkSet.Length];
-            }
-
-            bool isBubbleOpen = speechBubble != null && !speechBubble.IsDisposed && speechBubble.Visible;
-            if ((smileTicksRemaining > 0 || isBubbleOpen) && smileFrames != null && smileFrames.Length > 0)
-                return smileFrames[subFrameIndex % smileFrames.Length];
-
-            Bitmap[] walkSet = facingLeft ? walkFramesLeft : walkFramesRight;
-            if (walkSet != null && walkSet.Length > 0)
-                return walkSet[walkFrameIndex % walkSet.Length];
-
-            return null;
-        }
-
-        private void DrawDizzyStars(Graphics g)
-        {
-            float centerX = RenderSize / 2f;
-            float centerY = 18f;
-            float radiusX = 28f;
-            float radiusY = 7f;
-
-            using (Brush starBrush = new SolidBrush(Color.Gold))
-            using (Pen starOutline = new Pen(Color.FromArgb(120, 80, 0), 1f))
-            {
-                for (int i = 0; i < 3; i++)
-                {
-                    double angle = starAngle + (i * (Math.PI * 2.0 / 3.0));
-                    float sx = centerX + (float)(Math.Cos(angle) * radiusX);
-                    float sy = centerY + (float)(Math.Sin(angle) * radiusY);
-
-                    PointF[] starPts = CreateStarPolygon(sx, sy, 6f, 2.8f);
-                    g.FillPolygon(starBrush, starPts);
-                    g.DrawPolygon(starOutline, starPts);
-                }
-            }
-        }
-
-        private PointF[] CreateStarPolygon(float cx, float cy, float outerR, float innerR)
-        {
-            PointF[] pts = new PointF[10];
-            double angle = -Math.PI / 2.0;
-            double step = Math.PI / 5.0;
-
-            for (int i = 0; i < 10; i++)
-            {
-                float r = (i % 2 == 0) ? outerR : innerR;
-                pts[i] = new PointF(cx + (float)(Math.Cos(angle) * r), cy + (float)(Math.Sin(angle) * r));
-                angle += step;
-            }
-            return pts;
-        }
-
-        // Fare Etkileşimleri
-        private void MascotForm_MouseDown(object sender, MouseEventArgs e)
-        {
-            if (e.Button != MouseButtons.Left)
-                return;
-
-            isDragging = true;
-            didDragMove = false;
-            dragStartMouse = Cursor.Position;
-            dragStartForm = Location;
-            lastMousePos = dragStartMouse;
-            lastMouseTime = DateTime.UtcNow;
-            dragVelocityScore = 0;
-
-            // Uyuyorsa uyanır ve en fazla 2 kez şaşırır
-            if (isSleeping)
-            {
-                WakeUp(withSurprise: true);
-            }
-            else
-            {
-                lastActiveTime = DateTime.UtcNow;
-            }
-        }
-
-        private void MascotForm_MouseMove(object sender, MouseEventArgs e)
-        {
-            if (!isDragging)
-                return;
-
-            Point currentMouse = Cursor.Position;
-            int dx = currentMouse.X - dragStartMouse.X;
-            int dy = currentMouse.Y - dragStartMouse.Y;
-
-            if (Math.Abs(dx) > 4 || Math.Abs(dy) > 4)
-            {
-                didDragMove = true;
-            }
-
-            Location = new Point(dragStartForm.X + dx, dragStartForm.Y + dy);
-
-            // Hızlı sürükleme / sallama tespiti
-            DateTime now = DateTime.UtcNow;
-            double dt = (now - lastMouseTime).TotalSeconds;
-            if (dt > 0.005)
-            {
-                double moveX = currentMouse.X - lastMousePos.X;
-                double moveY = currentMouse.Y - lastMousePos.Y;
-                double dist = Math.Sqrt(moveX * moveX + moveY * moveY);
-                double speed = dist / dt;
-
-                if (speed > 1800)
-                {
-                    dragVelocityScore += 1.0;
-                }
-                else
-                {
-                    dragVelocityScore = Math.Max(0, dragVelocityScore - 0.3);
-                }
-
-                if (dragVelocityScore >= 6.0 && !isDizzy)
-                {
-                    isDizzy = true;
-                    isSurprised = false;
-                    dizzyTicksRemaining = 95; // ~2.8 sn baş dönmesi
-                    dragVelocityScore = 0;
-                    TriggerDizzySpeech();
-                }
-
-                lastMousePos = currentMouse;
-                lastMouseTime = now;
-            }
-        }
-
-        private void MascotForm_MouseUp(object sender, MouseEventArgs e)
-        {
-            if (!isDragging)
-                return;
-
-            isDragging = false;
-            lastActiveTime = DateTime.UtcNow;
-
-            // Sürüklenmediyse (tek tıklama ise) gülümse veya hafif tepki ver
-            if (!didDragMove && !isDizzy && !isSurprised)
-            {
-                smileTicksRemaining = 14;
-            }
-        }
-
-        private void MascotForm_DoubleClick(object sender, EventArgs e)
-        {
-            WakeUp(withSurprise: false);
-            TriggerSurprise(); // Maksimum 2 kez şaşırır, ardından gülümser
-
-            int idx = rng.Next(1, 5);
-            string msg = idx switch
-            {
-                1 => GetLocalizedText("MascotClick1", "Merhaba! Sistemini hızlandırmaya hazırım.", "Hello! Ready to boost your system.", "こんにちは！システムを最適化する準備ができています。"),
-                2 => GetLocalizedText("MascotClick2", "FPS değerlerini takip ediyorum!", "Keeping an eye on your FPS!", "FPS値をしっかりチェックしています！"),
-                3 => GetLocalizedText("MascotClick3", "Bir şeye ihtiyacın olursa buradayım.", "I am right here if you need anything.", "何か必要なときはいつでも声をかけてね。"),
-                _ => GetLocalizedText("MascotClick4", "Hadi sistemini biraz daha akıcı yapalım!", "Let's make your PC run even smoother!", "PCをもっとサクサク動くようにしましょう！")
-            };
-
-            Speak(msg);
-        }
-
-        private void TriggerDizzySpeech()
-        {
-            int idx = rng.Next(1, 5);
-            string msg = idx switch
-            {
-                1 => GetLocalizedText("MascotDizzy1", "Yavaş ol, başım dönüyor!", "Slow down, I am getting dizzy!", "ゆっくりして、目が回っちゃう！"),
-                2 => GetLocalizedText("MascotDizzy2", "Dünya etrafımda dönüyor...", "The whole screen is spinning...", "画面がぐるぐる回ってるよ…"),
-                3 => GetLocalizedText("MascotDizzy3", "Beni bu kadar hızlı sallama!", "Do not shake me so fast!", "そんなに速く揺らさないで！"),
-                _ => GetLocalizedText("MascotDizzy4", "Bir saniye, dengemi toplamam lazım...", "Hold on, I need a moment to recover...", "ちょっと待って、バランスを整えないと…")
-            };
-
-            Speak(msg);
-        }
-
-        private string GetLocalizedText(string key, string fallbackTr, string fallbackEn, string fallbackJa)
-        {
-            try
-            {
-                string val = Language.Get(key);
-                if (!string.IsNullOrWhiteSpace(val) && !string.Equals(val, key, StringComparison.OrdinalIgnoreCase))
-                    return val;
-            }
-            catch { }
-
-            string lang = "ENG";
-            try
-            {
-                lang = Properties.Settings.Default.SelectedLanguage ?? "ENG";
-            }
-            catch { }
-
-            if (lang == "TR") return fallbackTr;
-            if (lang == "JPN") return fallbackJa;
-            return fallbackEn;
-        }
-
-        public void Speak(string text)
-        {
-            if (string.IsNullOrWhiteSpace(text) || IsDisposed || Disposing || !IsHandleCreated)
-                return;
-
-            if (InvokeRequired)
-            {
-                try
-                {
-                    BeginInvoke(new Action(() => Speak(text)));
-                }
-                catch { }
-                return;
-            }
-
-            WakeUp(withSurprise: false);
-            smileTicksRemaining = 24;
-
-            if (speechBubble == null || speechBubble.IsDisposed)
-            {
-                speechBubble = new SpeakBubbleForm();
-            }
-
-            // Sıçramayı önlemek için görünür yapmadan önce konumlandır
-            speechBubble.SetText(text);
-            UpdateBubblePosition();
-
-            if (!speechBubble.Visible)
-            {
-                speechBubble.Show(this);
-            }
-
-            UpdateBubblePosition();
-
-            bubbleTimer.Stop();
-            bubbleTimer.Start();
-        }
-
-        private void BubbleTimer_Tick(object sender, EventArgs e)
-        {
-            bubbleTimer.Stop();
-            if (speechBubble != null && !speechBubble.IsDisposed && speechBubble.Visible)
-            {
-                speechBubble.Hide();
-            }
-        }
-
-        private void UpdateBubblePosition()
-        {
-            if (speechBubble == null || speechBubble.IsDisposed || IsDisposed)
-                return;
-
-            Rectangle screenBounds = Screen.FromControl(this).WorkingArea;
-
-            // Kafa üstü sabit merkez noktası (animasyon karelerine göre oynamaz)
-            int headCenterX = Left + (Width / 2);
-            int headTopY = Top + 20;
-
-            int bubbleX = headCenterX - (speechBubble.Width / 2);
-            int bubbleY = headTopY - speechBubble.Height - 6;
-
-            bubbleX = Math.Max(screenBounds.Left + 8, Math.Min(screenBounds.Right - speechBubble.Width - 8, bubbleX));
-            if (bubbleY < screenBounds.Top + 8)
-            {
-                bubbleY = Top + Height + 4;
-            }
-
-            speechBubble.Location = new Point(bubbleX, bubbleY);
-        }
-
-        protected override void OnFormClosed(FormClosedEventArgs e)
-        {
-            if (moveTimer != null) { moveTimer.Stop(); moveTimer.Dispose(); }
-            if (animTimer != null) { animTimer.Stop(); animTimer.Dispose(); }
-            if (bubbleTimer != null) { bubbleTimer.Stop(); bubbleTimer.Dispose(); }
+            moveTimer?.Stop();
+            animTimer?.Stop();
+            bubbleTimer?.Stop();
 
             if (speechBubble != null && !speechBubble.IsDisposed)
             {
@@ -953,22 +1029,7 @@ namespace More_Fps
                 speechBubble.Dispose();
             }
 
-            DisposeFrames(walkFramesRight);
-            DisposeFrames(walkFramesLeft);
-            DisposeFrames(surpriseFrames);
-            DisposeFrames(sleepFrames);
-            DisposeFrames(smileFrames);
-
-            base.OnFormClosed(e);
-        }
-
-        private void DisposeFrames(Bitmap[] frames)
-        {
-            if (frames == null) return;
-            foreach (Bitmap bmp in frames)
-            {
-                bmp?.Dispose();
-            }
+            base.OnFormClosing(e);
         }
     }
 
@@ -978,6 +1039,7 @@ namespace More_Fps
 
         public SpeakBubbleForm()
         {
+            AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             TopMost = true;
@@ -1006,10 +1068,10 @@ namespace More_Fps
             using (Graphics g = CreateGraphics())
             using (Font f = new Font("Segoe UI", 9.5f, FontStyle.Regular))
             {
-                SizeF measured = g.MeasureString(currentText, f, 230);
-                int w = Math.Max(90, (int)Math.Ceiling(measured.Width) + 26);
-                int h = Math.Max(38, (int)Math.Ceiling(measured.Height) + 24);
-                Size = new Size(w, h);
+                SizeF measured = g.MeasureString(currentText, f, 250);
+                int w = Math.Max(95, (int)Math.Ceiling(measured.Width) + 28);
+                int h = Math.Max(40, (int)Math.Ceiling(measured.Height) + 24);
+                ClientSize = new Size(w, h);
             }
             Invalidate();
         }
@@ -1021,7 +1083,7 @@ namespace More_Fps
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
             int tailH = 8;
-            Rectangle box = new Rectangle(1, 1, Width - 3, Height - tailH - 2);
+            Rectangle box = new Rectangle(1, 1, ClientSize.Width - 3, ClientSize.Height - tailH - 2);
 
             using (GraphicsPath path = CreateRoundedRect(box, 12))
             using (SolidBrush bg = new SolidBrush(Color.FromArgb(30, 33, 48)))
@@ -1030,8 +1092,7 @@ namespace More_Fps
                 g.FillPath(bg, path);
                 g.DrawPath(border, path);
 
-                // Alt kuyruk üçgeni
-                int midX = Width / 2;
+                int midX = ClientSize.Width / 2;
                 Point[] tail =
                 {
                     new Point(midX - 6, box.Bottom),

@@ -3,6 +3,7 @@ using More_Fps.Optimizers;
 using NAudio.Wave;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
@@ -1394,20 +1395,65 @@ namespace More_Fps
             MascotSay(Language.Format("MascotWhitelistAdded", addedCount));
         }
 
+        private string ExtractCleanFilePath(string rawText)
+        {
+            if (string.IsNullOrWhiteSpace(rawText))
+                return string.Empty;
+
+            string cleaned = rawText.Trim();
+
+            // "[RAM] Süreç (PID: 1234) -> C:\Yol\dosya.exe" formatındaki " -> " ayracından sonrasını al
+            int arrowIndex = cleaned.LastIndexOf(" -> ", StringComparison.Ordinal);
+            if (arrowIndex >= 0)
+            {
+                cleaned = cleaned.Substring(arrowIndex + 4).Trim();
+            }
+            else
+            {
+                // Farklı bir ön ek varsa doğrudan sürücü harfinden ("C:\") itibaren kes
+                int driveIndex = cleaned.IndexOf(":\\", StringComparison.Ordinal);
+                if (driveIndex >= 1)
+                {
+                    cleaned = cleaned.Substring(driveIndex - 1).Trim();
+                }
+            }
+
+            return cleaned.Trim('"');
+        }
         private async void listUnsignedFiles_DoubleClick(object sender, EventArgs e)
         {
-            if (listUnsignedFiles.SelectedItem == null) return;
+            if (listUnsignedFiles.SelectedItem == null)
+                return;
 
-            string selectedFilePath = listUnsignedFiles.SelectedItem.ToString();
-            string fileName = Path.GetFileName(selectedFilePath);
+            // "[RAM] Süreç (PID: 1234) -> C:\yol\dosya.exe" metninden sadece dosya yolunu alır
+            string filePath = ExtractCleanFilePath(listUnsignedFiles.SelectedItem.ToString());
 
-            lblCurrentScan.Text = Language.Format("VirusTotalQueryFmt", fileName);
-            MascotSay(Language.Format("MascotVtChecking", fileName));
+            if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
+            {
+                MessageBox.Show($"The file could not be found on the disk:\n{filePath}", "Uyarı", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
 
-            await VirusTotalChecker.CheckFileAsync(selectedFilePath);
+            try
+            {
+                string sha256;
+                using (FileStream stream = File.OpenRead(filePath))
+                using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                {
+                    byte[] hashBytes = await Task.Run(() => sha.ComputeHash(stream));
+                    sha256 = BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
+                }
 
-            lblCurrentScan.Text = Language.Get("VirusTotalDoneFmt");
-            MascotSay(Language.Format("MascotVtDone", fileName));
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = $"https://www.virustotal.com/gui/file/{sha256}",
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"An error occurred while scanning the file:\n{ex.Message}", "Hata", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         private void btnWebsite_Click(object sender, EventArgs e)
