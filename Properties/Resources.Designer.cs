@@ -61,6 +61,16 @@ namespace More_Fps.Properties {
         }
         
         /// <summary>
+        ///   System.Drawing.Bitmap türünde yerelleştirilmiş bir kaynak arar.
+        /// </summary>
+        internal static System.Drawing.Bitmap anime {
+            get {
+                object obj = ResourceManager.GetObject("anime", resourceCulture);
+                return ((System.Drawing.Bitmap)(obj));
+            }
+        }
+        
+        /// <summary>
         ///   System.IO.MemoryStream öğesine benzeyen System.IO.UnmanagedMemoryStream türünde yerelleştirilmiş bir kaynak arar.
         /// </summary>
         internal static System.IO.UnmanagedMemoryStream arka_fon {
@@ -75,16 +85,6 @@ namespace More_Fps.Properties {
         internal static System.Drawing.Bitmap cherry_blossom {
             get {
                 object obj = ResourceManager.GetObject("cherry blossom", resourceCulture);
-                return ((System.Drawing.Bitmap)(obj));
-            }
-        }
-        
-        /// <summary>
-        ///   System.Drawing.Bitmap türünde yerelleştirilmiş bir kaynak arar.
-        /// </summary>
-        internal static System.Drawing.Bitmap mascot_sheet {
-            get {
-                object obj = ResourceManager.GetObject("mascot_sheet", resourceCulture);
                 return ((System.Drawing.Bitmap)(obj));
             }
         }
